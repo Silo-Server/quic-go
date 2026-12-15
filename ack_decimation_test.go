@@ -28,16 +28,16 @@ func TestACKDecimationConnection(t *testing.T) {
 				ctx, cancel := context.WithCancelCause(t.Context())
 				defer cancel(nil)
 				c := &Conn{ctx: ctx, ctxCancel: cancel, config: populateConfig(&Config{ACKDecimation: enabled}), perspective: perspective, logger: utils.DefaultLogger}
-				c.preSetup()
+				c.preSetup(&pathReceiver{Conn: c})
 				c.rttStats.UpdateRTT(40*time.Millisecond, 0)
 				now := monotime.Time(time.Second)
-				for n := 1; n <= 104; n++ {
+				for n := 1; n <= 110; n++ {
 					if err := c.receivedPacketHandler.ReceivedPacket(protocol.PacketNumber(n), protocol.ECT0, protocol.Encryption1RTT, now, true); err != nil {
 						t.Fatal(err)
 					}
 					want := n%2 == 0
 					if enabled && n > 100 {
-						want = (n-100)%4 == 0
+						want = (n-100)%10 == 0
 					}
 					if got := c.receivedPacketHandler.GetAckFrame(protocol.Encryption1RTT, now, true) != nil; got != want {
 						t.Fatalf("packet %d ACK=%t, want %t", n, got, want)

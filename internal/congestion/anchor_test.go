@@ -17,10 +17,10 @@ import (
 // ProbeRTT pairs show the interval and whether expiry enters from Startup.
 func TestAnchorDefaults(t *testing.T) {
 	newSender := func() *bbr3Sender {
-		return NewSender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, nil, SenderConfig{BBRv3: true}).(*bbr3Sender)
+		return NewSender(DefaultClock{}, utils.NewRTTStats(), 1200, nil, SenderConfig{BBRv3: true}, nil).(*bbr3Adapter).b
 	}
 	b := newSender()
-	lossProfile := NewSender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, nil, SenderConfig{BBRv3: true, NoLowerBounds: true, LossThresholdPercent: 5}).(*bbr3Sender)
+	lossProfile := NewSender(DefaultClock{}, utils.NewRTTStats(), 1200, nil, SenderConfig{BBRv3: true, NoLowerBounds: true, LossThresholdPercent: 5}, nil).(*bbr3Adapter).b
 	probeRTT := newSender()
 	probeRTT.now = monotime.Time((probeRTT.probeRTTMinStamp + probeRTT.tuning.probeRTTWinUS + 1) * 1000)
 	probeRTT.updateMinRTT(&b3RS{rttUS: 10000})

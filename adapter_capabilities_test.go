@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 )
 
 type capabilityPacketConn struct {
@@ -34,12 +35,12 @@ func TestAdapterCapabilities(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &capabilityPacketConn{df: tc.df, gso: tc.gso}
-			c, err := wrapConn(p)
+			c, err := udp.Wrap(p)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := connCapabilities{DF: tc.df, GSO: tc.gso, ECN: false}
-			if got := c.capabilities(); got != want {
+			want := udp.Capabilities{DF: tc.df, GSO: tc.gso, ECN: false}
+			if got := c.Capabilities(); got != want {
 				t.Fatalf("capabilities = %+v, want %+v", got, want)
 			}
 		})
@@ -49,7 +50,7 @@ func TestAdapterCapabilities(t *testing.T) {
 func TestAdapterGSOSegments(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		p := &capabilityPacketConn{gso: enabled}
-		c, err := wrapConn(p)
+		c, err := udp.Wrap(p)
 		if err != nil {
 			t.Fatal(err)
 		}

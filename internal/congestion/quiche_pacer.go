@@ -28,7 +28,7 @@ func newQuichePacer() *quichePacer {
 	}
 }
 
-func (p *quichePacer) SentPacket(sendTime monotime.Time, size protocol.ByteCount, rate Bandwidth) {
+func (p *quichePacer) SentPacket(sendTime monotime.Time, size protocol.ByteCount, rate bandwidth) {
 	// quiche 7980e3d5d89a: pacing_sender.cc:77-81, unpaced burst tokens.
 	if p.burstTokens > 0 {
 		p.burstTokens--
@@ -47,13 +47,13 @@ func (p *quichePacer) SentPacket(sendTime monotime.Time, size protocol.ByteCount
 		p.idealNextSend = max(p.idealNextSend, sendTime)
 	}
 	p.idealNextSend = max(p.idealNextSend, sendTime.Add(-4*time.Millisecond))
-	bw := max(uint64(rate/BytesPerSecond), 1)
+	bw := max(uint64(rate/bytesPerSecond), 1)
 	ns := (uint64(size)*1e9 + bw - 1) / bw
 	p.idealNextSend = p.idealNextSend.Add(time.Duration(ns))
 	p.pacingLimited = true
 }
 
-func (p *quichePacer) Budget(now monotime.Time, rate Bandwidth) protocol.ByteCount {
+func (p *quichePacer) Budget(now monotime.Time, rate bandwidth) protocol.ByteCount {
 	if p.burstTokens > 0 {
 		return protocol.ByteCount(p.burstTokens) * p.maxDatagramSize
 	}
@@ -68,7 +68,7 @@ func (p *quichePacer) Budget(now monotime.Time, rate Bandwidth) protocol.ByteCou
 	return min(p.maxBurstSize(rate), p.maxDatagramSize+p.timeScaledBandwidth(allowance, rate))
 }
 
-func (p *quichePacer) maxBurstSize(rate Bandwidth) protocol.ByteCount {
+func (p *quichePacer) maxBurstSize(rate bandwidth) protocol.ByteCount {
 	return max(
 		p.timeScaledBandwidth(5*time.Millisecond, rate),
 		2*p.maxDatagramSize,
@@ -78,8 +78,8 @@ func (p *quichePacer) maxBurstSize(rate Bandwidth) protocol.ByteCount {
 // timeScaledBandwidth calculates the number of bytes that may be sent within
 // a given duration, based on the current pacing rate.
 // It caps the scaled value to the maximum allowed burst and handles overflows.
-func (p *quichePacer) timeScaledBandwidth(d time.Duration, rate Bandwidth) protocol.ByteCount {
-	bw := uint64(rate / BytesPerSecond)
+func (p *quichePacer) timeScaledBandwidth(d time.Duration, rate bandwidth) protocol.ByteCount {
+	bw := uint64(rate / bytesPerSecond)
 	if bw == 0 {
 		return 0
 	}
@@ -97,7 +97,7 @@ func (p *quichePacer) timeScaledBandwidth(d time.Duration, rate Bandwidth) proto
 
 // TimeUntilSend returns when the next packet should be sent.
 // It returns zero if a packet can be sent immediately.
-func (p *quichePacer) TimeUntilSend(rate Bandwidth) monotime.Time {
+func (p *quichePacer) TimeUntilSend(rate bandwidth) monotime.Time {
 	if p.burstTokens > 0 || p.lumpyTokens > 0 || p.idealNextSend.IsZero() {
 		return 0
 	}

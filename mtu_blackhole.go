@@ -3,6 +3,7 @@ package quic
 import (
 	"github.com/quic-go/quic-go/internal/monotime"
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 	"github.com/quic-go/quic-go/qlog"
 )
 
@@ -30,10 +31,10 @@ func (c *Conn) pmtuPTOCount() uint32 {
 	return 0
 }
 
-func (c *Conn) sendMTUProbe(buf *packetBuffer, ecn protocol.ECN) {
+func (c *Conn) sendMTUProbe(buf *udp.PacketBuffer, ecn protocol.ECN) {
 	if c.config.PMTUBlackHoleDetection {
 		if q, ok := c.sendQueue.(interface {
-			SendMTUProbe(*packetBuffer, protocol.ECN)
+			SendMTUProbe(*udp.PacketBuffer, protocol.ECN)
 		}); ok {
 			q.SendMTUProbe(buf, ecn)
 			return

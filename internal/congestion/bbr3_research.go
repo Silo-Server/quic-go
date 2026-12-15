@@ -103,7 +103,7 @@ func (b *bbr3Sender) debugLine() {
 	}
 	fmt.Fprintf(os.Stderr, "bbr3 mode=%d cyc=%d bw=%.1fMB/s hi=%.1f lo=%s infl_hi=%sK infl_lo=%sK cwnd=%dK minrtt=%dus pace=%.1fMB/s full=%v lost=%d own_infl=%d qg_infl=%d npkts=%d\n",
 		b.mode, b.cycleIdx, float64(b.bw())/1e6, float64(b.maxBw())/1e6, lo(b.bwLo), lo(b.inflightHi), lo(b.inflightLo),
-		b.cwnd/1000, b.minRTTUS, float64(b.pacingRate)/1e6, b.fullBwReached, b.lost, b.inflight, b.dbgBIF, len(b.pkts))
+		b.cwnd/1000, b.minRTTUS, float64(b.pacingRate)/1e6, b.fullBwReached, b.lost, b.inflight, b.dbgBIF, b.pkts.len())
 }
 
 func configureBBRResearch(b *bbr3Sender) {

@@ -1,6 +1,6 @@
 # quic-go Patches
 
-Base: quic-go `v0.64.1`, commit `ed90516797ec8ed7314c2b163797eca58fd5a2b8`.
+Base: quic-go `v0.66.0`, commit `d08d86670a1b480bb81a216fb59f6a2b23e8d444`.
 Module path: `github.com/quic-go/quic-go`.
 
 This fork carries the changes that shunpike needs from quic-go. Shunpike's
@@ -8,8 +8,9 @@ This fork carries the changes that shunpike needs from quic-go. Shunpike's
 `net.PacketConn` that wraps a Tailscale magicsock bind, on direct paths that
 can be long and lose packets. Each patch is opt-in: a build that sets none of
 the new options keeps upstream behavior, apart from the shared congestion
-window ceiling (D10) and the app-limited signal that the default sender
-ignores (D9).
+window ceiling (D10), the app-limited signal that the default sender
+ignores (D9), the run loop's timer reset (Q11) and the comparison of
+non-UDP value addresses (Q10).
 
 ## Tags and History
 
@@ -20,26 +21,34 @@ The fork tag format is `<upstream-version>-shunpike.<n>`.
 - `v0.64.1-shunpike.2` is the first tag on the consolidated history, which
   groups the same patches into four commits by area. Its Go code is the same
   as `v0.64.1-shunpike.1`; only this file and the fork CI workflow differ.
+- `v0.66.0-shunpike.1` replays the same six commits on upstream `v0.66.0`.
+  The congestion, PMTU, ACK, and gap patches were ported to upstream's new
+  sender interface, `internal/udp` package, received-packet queue, and
+  two-level frame sorter gap list; Q1 and Q4 below describe the result.
+- `main` regroups the patches into the five commits of Commit Layout and adds
+  Q9, Q10 and Q11. Its Go code differs from `v0.66.0-shunpike.1` by those
+  three patches and the ACK cadence change in Q6.
 
 ## Patch Inventory
 
-Each patch lives in one of these commits:
-
-- Congestion: `feat(congestion): add an opt-in BBRv3 sender with the quiche pacer`
-- PMTU and adapters: `feat(quic): recover from path MTU black holes through packet adapters`
-- ACK and probes: `feat(conn): add optional ACK decimation and ProbeNow`
-- Scaled gaps: `feat(streams): opt receivers into a scaled stream gap limit`
+Each patch lives in one commit of Commit Layout below, except two. Q4 spans
+Path recovery (the adapter part) and Streams (the gap limit). Q5 has its
+controls in Congestion and adds counters in Path recovery and Streams. The
+Commit column names each patch's commit or commits.
 
 | Patch | Commit | Why | Intent and Opt-In | Tests | Source |
 |---|---|---|---|---|---|
-| Q1 | Congestion | Shunpike's `n4` policies select BBRv3; upstream offers only its Reno-mode cubicSender. | `Config.CongestionControl = CongestionControlBBRv3` selects the BBRv3 port for initial and migrated paths. The zero value keeps upstream's Reno-mode cubicSender. `CongestionControlName` uses the same factory. | `TestDefaultConfigSelectsUpstreamSender`, `TestSenderIdentityBBRv3`, `TestCongestionControlName`. | `bbr3-quic-go.patch`. |
+| Q1 | Congestion | Shunpike's `n4` policies select BBRv3; upstream offers only its Reno-mode renoSender. | `Config.CongestionControl = CongestionControlBBRv3` selects the BBRv3 port for initial and migrated paths. The zero value keeps upstream's Reno-mode renoSender, which `CongestionControlName` still reports as `cubic`. `CongestionControlName` uses the same factory. BBRv3 plugs into upstream's `SendAlgorithm` through `bbr3_adapter.go`. The interface gains `OnAppLimited` and `OnAckReceived`, which the Reno sender ignores. The adapter reads bytes in flight from the sent packet handler and packet sizes from its own records, and the handler, not the sender, updates connection statistics. | `TestDefaultConfigSelectsUpstreamSender`, `TestSenderIdentityBBRv3`, `TestCongestionControlName`, `TestBBR3AdapterDerivesSenderInputs`. | `bbr3-quic-go.patch`. |
 | Q2 | Congestion | An `n4` `Policy` picks the loss profile for each connection. | `BBRNoLowerBounds` and `BBRLossThresholdPercent` belong to each sender. Zero percent selects 2 percent; 1-100 are accepted. | `TestBBRLossThresholdBounds`, `TestCongestionControlConfigValidation`. | `bbr3-quic-go.patch`. |
-| Q3 | PMTU and adapters | Packets above a path MTU that shrinks after the handshake are lost, and upstream has no way back to a smaller size. | `PMTUBlackHoleDetection` enables post-handshake data-packet EMSGSIZE and two-PTO fallback to 1200 bytes, then re-probing. Probe errors remain probe losses. | `TestPMTUErrorSignal`. | `quic-pmtu-blackhole.patch`. |
-| Q4 | PMTU and adapters (adapter part); Scaled gaps (gap limit) | Shunpike's packet connection wraps a magicsock bind, not a UDP socket, so it reports DF and GSO through methods. Upstream refuses stream data beyond 1000 gaps, a count that the `n4` client's 128 MiB stream window can pass under loss. | Adapter DF/GSO capabilities opt in through methods. `ScaledStreamGapLimit` enables the current-window gap bound and chooses the search end by offset. Default streams and CRYPTO retain 1000 gaps. The offset rule does not bound the search: a peer that places a large front gap and a dense gap cluster near the tail still costs about window/1024 gap visits per frame (49,153 at 48 MiB, against upstream's 1,000). Shunpike enables it on both client and server receivers; an `n4` server admits only peers with a live lease. | `TestAdapterCapabilities`, `TestAdapterGSOSegments`. | `quic-adapter-pmtu.patch`. |
-| Q5 | Congestion; the PMTU and scaled-gap commits add their counters | Tuning experiments need controls and counters that must not ship in default builds. | `shunpike_research` compiles the QG controls, diagnostic output, `BenchSnapshot`, `BenchBBRTuning` and their counters. They are absent from default builds. | Research-tag control checks and both tagged/default builds. | `quic-bbr-tuning.patch`, `quic-bbr-defaults.patch` and Q4 counter hunks. |
-| Q6 | ACK and probes | Shunpike's default `n4` client policy turns ACK decimation on. | `Config.ACKDecimation`, off by default, controls ACKs sent by either endpoint for application data. After 100 received packets it ACKs every 4 ack-eliciting packets with delay min(25 ms, min RTT / 4). No environment switch. | `TestConfigACKDecimation`, `TestACKDecimationConnection`, `TestACKDecimationCadence`, `TestACKDecimationCountsAllPackets`, `TestACKDecimationDelay`. | `quic-pacer-ack4.patch`. |
+| Q3 | Path recovery | Packets above a path MTU that shrinks after the handshake are lost, and upstream has no way back to a smaller size. | `PMTUBlackHoleDetection` enables post-handshake data-packet EMSGSIZE and two-PTO fallback to 1200 bytes, then re-probing. Probe errors remain probe losses. | `TestPMTUErrorSignal`. | `quic-pmtu-blackhole.patch`. |
+| Q4 | Path recovery (adapter part); Streams (gap limit) | Shunpike's packet connection wraps a magicsock bind, not a UDP socket, so it reports DF and GSO through methods. Upstream refuses stream data beyond 4096 gaps, a count that the `n4` client's 128 MiB stream window can pass under loss. | Adapter DF/GSO capabilities opt in through methods. `ScaledStreamGapLimit` allows one gap per KiB of the stream's current receive window plus one, and never fewer than upstream's 4096 (49,153 at 48 MiB). Default streams and CRYPTO keep 4096. Upstream's two-level gap list finds a frame's first and last gap by binary search over the chunks and then within one chunk, in place of linear endpoint searches, so the fork's earlier choice of search end by offset is dropped. A frame still visits each gap it covers. Shunpike enables it on both client and server receivers; an `n4` server admits only peers with a live lease. | `TestAdapterCapabilities`, `TestAdapterGSOSegments`, `TestScaledGapLimit`. | `quic-adapter-pmtu.patch`. |
+| Q5 | Congestion; the Path recovery and Streams commits add their counters | Tuning experiments need controls and counters that must not ship in default builds. | `shunpike_research` compiles the QG controls, diagnostic output, `BenchSnapshot`, `BenchBBRTuning` and their counters. They are absent from default builds. | Research-tag control checks and both tagged/default builds. | `quic-bbr-tuning.patch`, `quic-bbr-defaults.patch` and Q4 counter hunks. |
+| Q6 | Congestion | Shunpike's default `n4` client policy turns ACK decimation on. | `Config.ACKDecimation`, off by default, controls ACKs sent by either endpoint for application data. After 100 received packets it ACKs every 10 ack-eliciting packets with delay min(25 ms, min RTT / 4), and ACKs an ack-eliciting packet at once while a gap sits below a newest received range of at most four packets. No environment switch. | `TestConfigACKDecimation`, `TestACKDecimationConnection`, `TestACKDecimationCadence`, `TestACKDecimationCountsAllPackets`, `TestACKDecimationQuickAckAfterGap`, `TestACKDecimationDelay`. | `quic-pacer-ack4.patch`. |
 | Q7 | Congestion | BBRv3 needs a pacer that follows the measured quiche reference; 0.5 ms lumps cut send calls and CPU per byte at high rates. | BBRv3 uses the measured quiche pacer: initial and idle bursts, 0.5 ms lumps bounded by one GSO buffer and a quarter of cwnd, late-wakeup catch-up with a 4 ms debt cap. Only ack-eliciting packets admitted with at least one MSS of pacing budget advance the schedule; packets sent without that budget (PING-ACKs, PTO probes, coalesced extras) do not add debt. The default sender retains the upstream token bucket. | `TestQuichePacerBursts`, `TestQuichePacerLumps`, `TestBBR3LumpSpansHalfMillisecond`, `TestQuichePacerCatchup`, `TestQuichePacerDebtCap`, `TestQuichePacerResets`, `TestBBR3PacerChargesOnlyAdmittedPackets`, `TestBBR3PacerChargesAdmittedPackets`; upstream pacer tests. | `quic-pacer-ack4.patch`. |
-| Q8 | ACK and probes | Shunpike calls `ProbeNow` when magicsock confirms that a peer's direct path works again, so QUIC need not wait out its PTO backoff. | Probe now: `(*Conn).ProbeNow()` requests up to two PING-only 1-RTT packets in PTO backoff with outstanding data. Calls merge and bypass the congestion window while the send queue has room. The call preserves outstanding frames, the scheduled timeout, the probe count, congestion and RTT state; without a call, upstream behavior stays unchanged. | `TestProbeNow`, `TestProbeNowAfterBackoff`. | Direct path recovery. |
+| Q8 | Path recovery | Shunpike calls `ProbeNow` when magicsock confirms that a peer's direct path works again, so QUIC need not wait out its PTO backoff. | Probe now: `(*Conn).ProbeNow()` requests up to two PING-only 1-RTT packets in PTO backoff with outstanding data. Calls merge and bypass the congestion window while the send queue has room. The call preserves outstanding frames, the scheduled timeout, the probe count, congestion and RTT state; without a call, upstream behavior stays unchanged. | `TestProbeNow`, `TestProbeNowAfterBackoff`. | Direct path recovery. |
+| Q9 | Congestion | The BBRv3 sender kept the send state of each packet in flight in a map keyed by packet number, so a bulk sender hashed a key on every send, ack and loss and allocated a record on every send. | `b3PktTable` replaces the map with slots indexed by packet number and reuses released records, so a steady send and ack loop allocates nothing. When the slots would span more than about twice their record count plus a fixed slack, the front records move to a side map that lookups also read, and a record there waits for a late callback or the prune. Lookups, takes and prunes return what the map returned. Only the BBRv3 sender uses it. | `TestB3PktTableMatchesMap`, `TestB3PktTableOrphansMatchMap`, `TestB3PktTableSpanFollowsRecords`, `TestB3PktTableOrphanKeepsSlotsBounded`, `TestB3PktTableEmptiedTableReleasesMemory`, `TestB3PktTableSteadyStateAllocatesNothing`. | Local change. |
+| Q10 | Path recovery | `addrsEqual` formatted both addresses with `String()` for every address that is not a `*net.UDPAddr`, so a connection over a custom `PacketConn` paid two string formats per packet checked. Shunpike's peers are keyed by a fixed-size node key, which is such an address. | When both addresses have the same dynamic type and that type holds only plain values (bool, numbers, strings, and arrays and structs of them), `addrsEqual` compares them with `==`. Other types, and addresses of different types, keep the string comparison. The answer for each type is cached. This changes behavior for all callers: a plain-value address type whose `String()` maps different values to one string no longer matches across those values. Shunpike's node key prints injectively, so it is unaffected. | `TestAddrsEqualValueAddresses`. | Local change. |
+| Q11 | Congestion | Each pass through the run loop called `Timer.Reset` with the deadline the timer already had, and every reset costs the runtime a timer-heap update. | `timerState` records the deadline the run loop last armed, and `Conn.resetTimer` calls `Timer.Reset` only when the deadline differs; a timer that fired is reset even to the deadline it fired for. This changes behavior for all callers: the timer drives ACK, loss, pacing and idle deadlines, and the deadlines themselves do not change. | `TestTimerStateNeedsReset`. | Local change. |
 
 `CongestionControlBBRv3` is a package constant used in `Config.CongestionControl`.
 BBRv3 does not respond to CE marks, so selecting it disables ECN.
@@ -47,6 +56,27 @@ Defaults in normal and research builds are 10 s ProbeRTT,
 0 percent pacing margin, uncapped ACK aggregation over ten rounds, and 15 percent
 headroom. The research control `QG_BBR_DEFAULTS=previous` keeps the prior profile available for experiments.
 Individual research controls override the selected research profile.
+
+## Commit Layout
+
+`main` holds one commit per unit on upstream `v0.66.0`, in this order:
+
+1. ci: `.github/workflows/fork-ci.yml` only.
+2. congestion: Q1, Q2, Q5, Q6, Q7, Q9 and Q11 (BBRv3, the quiche pacer, the
+   sent-packet table, ACK decimation, the run-loop timer).
+3. path recovery: Q3, Q4 (adapter part), Q5 (counters), Q8 and Q10 (packet
+   adapters, PMTU black-hole recovery, `ProbeNow`, address comparison).
+4. streams: Q4 (gap limit) and Q5 (counters).
+5. docs: this file only.
+
+Only the ci commit changes `fork-ci.yml` and only the docs commit changes this
+file. A change folds into the unit that owns its behavior, with its tests
+(`git commit --fixup=<unit commit>`, then `git rebase -i --autosquash
+<base tag>`); it does not land as a commit of its own. A change that touches a
+package fork CI does not test adds that package to `fork-ci.yml` in the ci
+commit. `main` is pushed only together with a new signed tag, after checking
+that every earlier published `main` tip stays reachable from a tag or a kept
+branch; published tags never move.
 
 ## Adapter Contract
 
@@ -105,7 +135,7 @@ stall; the app-limited change's individual effect is not isolated.
 
 **D10.** The maximum cwnd is 50,400,000 bytes (42,000 packets at 1,200 bytes)
 instead of the anchor's 2,000 packets. The shared constant also sets the default
-CUBIC sender's ceiling to 42,000 packets, scaled by the current datagram size.
+Reno sender's ceiling to 42,000 packets, scaled by the current datagram size.
 The larger ceiling supports high-bandwidth paths with long RTTs; doubling it
 reduces measured goodput at 350 ms RTT. Server memory per connection remains
 unmeasured.

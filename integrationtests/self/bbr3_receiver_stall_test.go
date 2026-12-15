@@ -117,9 +117,11 @@ func (r *stallRouter) AddNode(addr net.Addr, rcv simnet.PacketReceiver) {
 	r.nodes[addr.String()] = rcv
 }
 
-// stallConn reports DF so path MTU discovery runs, and optionally GSO.
+// stallConn reports DF so path MTU discovery runs, and optionally GSO. It embeds
+// the net.PacketConn interface, not *simnet.SimConn, so that quic-go wraps it through
+// the adapter methods below instead of using SimConn's own UDP connection methods.
 type stallConn struct {
-	*simnet.SimConn
+	net.PacketConn
 	gso bool
 }
 
@@ -274,7 +276,7 @@ func TestBBR3ReceiverDoesNotStallFlowControl(t *testing.T) {
 	cc.ACKDecimation = true
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	server := &quic.Transport{Conn: &stallConn{SimConn: simnet.NewBlockingSimConn(serverAddr, router), gso: true}}
+	server := &quic.Transport{Conn: &stallConn{PacketConn: simnet.NewBlockingSimConn(serverAddr, router), gso: true}}
 	defer server.Conn.Close()
 	defer server.Close()
 	listener, err := server.Listen(getTLSConfig(), sc)
@@ -302,7 +304,7 @@ func TestBBR3ReceiverDoesNotStallFlowControl(t *testing.T) {
 			}
 		}
 	}()
-	client := &quic.Transport{Conn: &stallConn{SimConn: simnet.NewBlockingSimConn(clientAddr, router)}}
+	client := &quic.Transport{Conn: &stallConn{PacketConn: simnet.NewBlockingSimConn(clientAddr, router)}}
 	defer client.Conn.Close()
 	defer client.Close()
 	conn, err := client.Dial(ctx, listener.Addr(), getTLSClientConfig(), cc)

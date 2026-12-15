@@ -152,7 +152,6 @@ type b3RS struct {
 }
 
 type bbr3Sender struct {
-	connStats *utils.ConnectionStats
 	qlogger   qlogwriter.Recorder
 	lastState qlog.CongestionState
 
@@ -171,7 +170,7 @@ type bbr3Sender struct {
 	cwnd           uint64
 	cwndClamp      uint64
 	cwndLimited    bool
-	pkts           map[protocol.PacketNumber]*b3Pkt
+	pkts           b3PktTable
 	sentSincePrune int
 	lastSentPN     protocol.PacketNumber
 	now            monotime.Time
@@ -257,15 +256,12 @@ type bbr3Sender struct {
 	bbr3Debug
 }
 
-var _ SendAlgorithmWithDebugInfos = &bbr3Sender{}
-
 // NewBBR3Sender constructs path-local BBR state. Window sizes are bytes and
 // initialMaxDatagramSize must be positive. The first optional configuration sets
 // loss policy; its percentage is validated by quic.Config before construction.
 func NewBBR3Sender(
 	clock Clock,
 	rttStats *utils.RTTStats,
-	connStats *utils.ConnectionStats,
 	initialMaxDatagramSize protocol.ByteCount,
 	initialCongestionWindow protocol.ByteCount,
 	maxCongestionWindow protocol.ByteCount,
@@ -281,12 +277,10 @@ func NewBBR3Sender(
 	}
 	tuning := readBBR3Tuning()
 	b := &bbr3Sender{
-		connStats:     connStats,
 		clock:         clock,
 		rttStats:      rttStats,
 		pacer:         newQuichePacer(),
 		mss:           initialMaxDatagramSize,
-		pkts:          make(map[protocol.PacketNumber]*b3Pkt, 4096),
 		cwnd:          uint64(initialCongestionWindow),
 		cwndClamp:     uint64(maxCongestionWindow),
 		tuning:        tuning,
@@ -296,7 +290,6 @@ func NewBBR3Sender(
 	configureBBRResearch(b)
 	b.pacer.SetMaxDatagramSize(initialMaxDatagramSize)
 	b.init()
-	b.connStats.CongestionWindow.Store(b.cwnd)
 	return b
 }
 
@@ -467,7 +460,7 @@ func (b *bbr3Sender) inflightFor(bw uint64) uint64 {
 
 func (b *bbr3Sender) packetsInNetAtEdt(inflightNow uint64) uint64 {
 	nowNS := b.now
-	edt := b.pacer.TimeUntilSend(Bandwidth(b.pacingRate) * BytesPerSecond)
+	edt := b.pacer.TimeUntilSend(bandwidth(b.pacingRate) * bytesPerSecond)
 	if edt < nowNS {
 		edt = nowNS
 	}
@@ -515,7 +508,6 @@ func (b *bbr3Sender) setCwnd(acked, bw, gain, cwnd uint64) {
 	if b.mode == b3ProbeRTT {
 		b.cwnd = min(b.cwnd, b.probeRTTCwnd())
 	}
-	b.connStats.CongestionWindow.Store(b.cwnd)
 }
 
 func (b *bbr3Sender) updateRoundStart(rs *b3RS) {
@@ -573,7 +565,6 @@ func (b *bbr3Sender) checkProbeRTTDone() {
 	}
 	b.probeRTTMinStamp = b.nowUS()
 	b.cwnd = max(b.cwnd, b.priorCwnd)
-	b.connStats.CongestionWindow.Store(b.cwnd)
 	b.exitProbeRTT()
 }
 
@@ -752,7 +743,6 @@ func (b *bbr3Sender) boundCwndForInflightModel() {
 	capv = min(capv, b.inflightLo)
 	capv = max(capv, b.minCwnd())
 	b.cwnd = min(capv, b.cwnd)
-	b.connStats.CongestionWindow.Store(b.cwnd)
 }
 
 func (b *bbr3Sender) initLowerBounds(initBw bool) {
@@ -1151,7 +1141,6 @@ func (b *bbr3Sender) undoCwnd() {
 	}
 	b.undoState = b3UndoNone
 	b.cwnd = max(b.cwnd, b.priorCwnd)
-	b.connStats.CongestionWindow.Store(b.cwnd)
 	b.main(&rs)
 }
 
@@ -1170,7 +1159,6 @@ func (b *bbr3Sender) flush() {
 		b.caState = b3CAOpen
 		b.lossYetInRecovery = false
 		b.cwnd = max(b.cwnd, b.priorCwnd)
-		b.connStats.CongestionWindow.Store(b.cwnd)
 	}
 	rs.losses = b.batchLosses
 	b.batchLosses = 0
@@ -1199,8 +1187,8 @@ func (b *bbr3Sender) flush() {
 
 // ---- SendAlgorithm ----
 
-func (b *bbr3Sender) effectivePacingRate() Bandwidth {
-	return Bandwidth(max(b.pacingRate, 1)) * BytesPerSecond
+func (b *bbr3Sender) effectivePacingRate() bandwidth {
+	return bandwidth(max(b.pacingRate, 1)) * bytesPerSecond
 }
 
 func (b *bbr3Sender) TimeUntilSend(_ protocol.ByteCount) monotime.Time {
@@ -1270,7 +1258,7 @@ func (b *bbr3Sender) OnPacketSent(sentTime monotime.Time, bytesInFlight protocol
 	if b.inflight+uint64(b.mss) > b.cwnd {
 		b.cwndLimited = true
 	}
-	p := &b3Pkt{
+	b.pkts.put(pn, b3Pkt{
 		size:          uint64(bytes),
 		sentTime:      sentTime,
 		delivered:     b.delivered,
@@ -1279,8 +1267,7 @@ func (b *bbr3Sender) OnPacketSent(sentTime monotime.Time, bytesInFlight protocol
 		txInFlight:    b.inflight,
 		txLost:        b.lost,
 		appLimited:    b.appLimited != 0,
-	}
-	b.pkts[pn] = p
+	})
 	b.sentSincePrune++
 	if b.sentSincePrune >= b3PruneEvery {
 		b.pruneStale(sentTime)
@@ -1292,11 +1279,7 @@ func (b *bbr3Sender) OnPacketSent(sentTime monotime.Time, bytesInFlight protocol
 // pruned packet finds no record and is skipped, as for any unknown packet.
 func (b *bbr3Sender) pruneStale(now monotime.Time) {
 	b.sentSincePrune = 0
-	for pn, p := range b.pkts {
-		if now.Sub(p.sentTime) > b3PruneAge {
-			delete(b.pkts, pn)
-		}
-	}
+	b.pkts.prune(now, b3PruneAge)
 }
 
 func (b *bbr3Sender) CanSend(bytesInFlight protocol.ByteCount) bool {
@@ -1329,11 +1312,10 @@ func (b *bbr3Sender) OnPacketAcked(pn protocol.PacketNumber, ackedBytes protocol
 	if b.caState == b3CARecovery && pn > b.recoveryEnd {
 		b.exitRecov = true
 	}
-	p, ok := b.pkts[pn]
-	if !ok {
+	p := b.pkts.take(pn)
+	if p == nil {
 		return
 	}
-	delete(b.pkts, pn)
 	if !rs.havePrior || pn > rs.lastPN {
 		rs.havePrior = true
 		rs.lastPN = pn
@@ -1354,8 +1336,6 @@ func (b *bbr3Sender) OnCongestionEvent(pn protocol.PacketNumber, lostBytes proto
 	}
 	// quiche pacing_sender.cc:43-46, loss ends unpaced bursts.
 	b.pacer.burstTokens = 0
-	b.connStats.PacketsLost.Add(1)
-	b.connStats.BytesLost.Add(uint64(lostBytes))
 	b.flush()
 	b.now = b.clock.Now()
 	b.inflight -= min(b.inflight, uint64(lostBytes))
@@ -1373,11 +1353,10 @@ func (b *bbr3Sender) OnCongestionEvent(pn protocol.PacketNumber, lostBytes proto
 	if pn < b.epLowPN {
 		b.epLowPN = pn
 	}
-	p, ok := b.pkts[pn]
-	if !ok {
+	p := b.pkts.take(pn)
+	if p == nil {
 		return
 	}
-	delete(b.pkts, pn)
 	b.pktMarkedLost(p)
 }
 
@@ -1393,8 +1372,6 @@ func (b *bbr3Sender) OnSpuriousLoss(pn protocol.PacketNumber) {
 		b.undoCwnd()
 	}
 }
-
-func (b *bbr3Sender) OnRetransmissionTimeout(bool) {}
 
 func (b *bbr3Sender) SetMaxDatagramSize(s protocol.ByteCount) {
 	b.mss = s

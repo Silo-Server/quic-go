@@ -30,9 +30,9 @@ func TestBBRLossResponseConfig(t *testing.T) {
 	for _, noLower := range []bool{false, true} {
 		for _, percent := range []uint8{2, 5} {
 			t.Run(fmt.Sprintf("noLower=%t/threshold=%d", noLower, percent), func(t *testing.T) {
-				first := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000, SenderConfig{NoLowerBounds: noLower, LossThresholdPercent: percent})
+				first := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000, SenderConfig{NoLowerBounds: noLower, LossThresholdPercent: percent})
 				secondPercent := uint8(7) - percent
-				second := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000, SenderConfig{NoLowerBounds: !noLower, LossThresholdPercent: secondPercent})
+				second := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000, SenderConfig{NoLowerBounds: !noLower, LossThresholdPercent: secondPercent})
 				assertLossPolicy(t, first, noLower, percent)
 				assertLossPolicy(t, second, !noLower, secondPercent)
 				assertLossPolicy(t, first, noLower, percent)

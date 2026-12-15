@@ -13,7 +13,7 @@ func TestResearchIgnoresRetiredCongestionWindowCap(t *testing.T) {
 	for _, value := range []string{"12000000", "24000000", "48000000", "100800000", "invalid"} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("QG_CWND_CAP_BYTES", value)
-			b := NewSender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, nil, SenderConfig{BBRv3: true}).(*bbr3Sender)
+			b := NewSender(DefaultClock{}, utils.NewRTTStats(), 1200, nil, SenderConfig{BBRv3: true}, nil).(*bbr3Adapter).b
 			want := uint64(protocol.MaxCongestionWindowPackets) * 1200
 			if b.cwndClamp != want {
 				t.Errorf("sender clamp=%d, want %d", b.cwndClamp, want)
@@ -33,7 +33,7 @@ func TestResearchControls(t *testing.T) {
 	t.Setenv("QG_BBR_NO_LOWER", "1")
 	t.Setenv("QG_BBR_LOSS_THRESH", "5")
 	t.Setenv("QG_BBR_PACING_MARGIN_PCT", "3")
-	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 	if b.cwndClamp != 12000000 {
 		t.Errorf("research clamp=%d, want 12000000", b.cwndClamp)
 	}
@@ -49,7 +49,7 @@ func TestResearchControls(t *testing.T) {
 	}
 	t.Setenv("QG_BBR_DEFAULTS", "c2")
 	t.Setenv("QG_BBR_PACING_MARGIN_PCT", "")
-	c := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+	c := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 	if c.tuning.probeRTTWinUS != 10000000 || c.tuning.ackWindow != 10 || !c.tuning.ackUncapped || c.tuning.pacingMargin != 0 {
 		t.Fatalf("C2 profile=%+v", c.tuning)
 	}

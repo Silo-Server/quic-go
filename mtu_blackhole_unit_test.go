@@ -7,6 +7,7 @@ import (
 	"github.com/quic-go/quic-go/internal/ackhandler"
 	"github.com/quic-go/quic-go/internal/monotime"
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 	"github.com/quic-go/quic-go/internal/utils"
 )
 
@@ -33,14 +34,14 @@ func TestPMTUErrorSignal(t *testing.T) {
 			q := newSendQueue(&mtuErrorSendConn{}, tc.enabled)
 			signals, ok := q.(interface {
 				SendMsgSizeErrors() <-chan protocol.ByteCount
-				SendMTUProbe(*packetBuffer, protocol.ECN)
+				SendMTUProbe(*udp.PacketBuffer, protocol.ECN)
 			})
 			if !ok {
 				t.Fatal("send queue does not signal data-packet EMSGSIZE")
 			}
 			done := make(chan error, 1)
 			go func() { done <- q.Run() }()
-			buf := getLargePacketBuffer()
+			buf := udp.GetLargePacketBuffer()
 			buf.Data = buf.Data[:tc.length]
 			if tc.probe {
 				signals.SendMTUProbe(buf, protocol.ECNUnsupported)
@@ -65,7 +66,7 @@ func TestPMTUErrorSignal(t *testing.T) {
 
 type mtuUnitSendConn struct{ sendConn }
 
-func (*mtuUnitSendConn) capabilities() connCapabilities { return connCapabilities{DF: true} }
+func (*mtuUnitSendConn) capabilities() udp.Capabilities { return udp.Capabilities{DF: true} }
 
 func TestPMTURecoveryConfig(t *testing.T) {
 	for _, tc := range []struct {

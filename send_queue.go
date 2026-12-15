@@ -4,11 +4,12 @@ import (
 	"net"
 
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 )
 
 type sender interface {
-	Send(p *packetBuffer, gsoSize uint16, ecn protocol.ECN)
-	SendProbe(*packetBuffer, net.Addr, packetInfo)
+	Send(p *udp.PacketBuffer, gsoSize uint16, ecn protocol.ECN)
+	SendProbe(*udp.PacketBuffer, net.Addr, udp.PacketInfo)
 	Run() error
 	WouldBlock() bool
 	Available() <-chan struct{}
@@ -17,7 +18,7 @@ type sender interface {
 
 type queueEntry struct {
 	isMTUProbe bool
-	buf        *packetBuffer
+	buf        *udp.PacketBuffer
 	gsoSize    uint16
 	ecn        protocol.ECN
 }
@@ -53,16 +54,16 @@ func newSendQueue(conn sendConn, enabled ...bool) sender {
 // Send sends out a packet. It's guaranteed to not block.
 // Callers need to make sure that there's actually space in the send queue by calling WouldBlock.
 // Otherwise Send will panic.
-func (h *sendQueue) Send(p *packetBuffer, gsoSize uint16, ecn protocol.ECN) {
+func (h *sendQueue) Send(p *udp.PacketBuffer, gsoSize uint16, ecn protocol.ECN) {
 	h.send(p, gsoSize, ecn, false)
 }
 
 // SendMTUProbe queues a discovery packet whose send failure is handled as probe loss.
-func (h *sendQueue) SendMTUProbe(p *packetBuffer, ecn protocol.ECN) {
+func (h *sendQueue) SendMTUProbe(p *udp.PacketBuffer, ecn protocol.ECN) {
 	h.send(p, 0, ecn, true)
 }
 
-func (h *sendQueue) send(p *packetBuffer, gsoSize uint16, ecn protocol.ECN, isMTUProbe bool) {
+func (h *sendQueue) send(p *udp.PacketBuffer, gsoSize uint16, ecn protocol.ECN, isMTUProbe bool) {
 	select {
 	case h.queue <- queueEntry{buf: p, gsoSize: gsoSize, ecn: ecn, isMTUProbe: isMTUProbe}:
 		// clear available channel if we've reached capacity
@@ -78,7 +79,7 @@ func (h *sendQueue) send(p *packetBuffer, gsoSize uint16, ecn protocol.ECN, isMT
 	}
 }
 
-func (h *sendQueue) SendProbe(p *packetBuffer, addr net.Addr, info packetInfo) {
+func (h *sendQueue) SendProbe(p *udp.PacketBuffer, addr net.Addr, info udp.PacketInfo) {
 	h.conn.WriteTo(p.Data, addr, info)
 }
 
@@ -111,7 +112,7 @@ func (h *sendQueue) Run() error {
 				// 1. Checking for "datagram too large" message from the kernel, as such,
 				// 2. Path MTU discovery,and
 				// 3. Eventual detection of loss PingFrame.
-				if !isSendMsgSizeErr(err) {
+				if !udp.IsSendMsgSizeErr(err) {
 					return err
 				}
 				size := e.buf.Len()

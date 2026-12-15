@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go/internal/handshake"
+	"github.com/quic-go/quic-go/internal/monotime"
 	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/udp"
 	"github.com/quic-go/quic-go/internal/utils"
 
 	"go.uber.org/mock/gomock"
@@ -54,7 +56,7 @@ func TestBBRConnectionDisablesECN(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				ctrl := gomock.NewController(t)
 				transport := NewMockSendConn(ctrl)
-				transport.EXPECT().capabilities().Return(connCapabilities{ECN: true}).AnyTimes()
+				transport.EXPECT().capabilities().Return(udp.Capabilities{ECN: true}).AnyTimes()
 				transport.EXPECT().LocalAddr().Return(&net.UDPAddr{Port: 1234}).AnyTimes()
 				transport.EXPECT().RemoteAddr().Return(&net.UDPAddr{Port: 4321}).AnyTimes()
 				config := populateConfig(&Config{DisablePathMTUDiscovery: true})
@@ -67,13 +69,15 @@ func TestBBRConnectionDisablesECN(t *testing.T) {
 				if server {
 					ctx, cancel := context.WithCancelCause(t.Context())
 					defer cancel(nil)
-					conn = newConnection(ctx, cancel, transport, runner, id, nil, protocol.ConnectionID{}, protocol.ConnectionID{}, id,
+					conn = newConnection(ctx, cancel, transport, runner, id, protocol.ConnectionID{}, protocol.ConnectionID{}, protocol.ConnectionID{}, id,
 						&protocol.DefaultConnectionIDGenerator{}, newStatelessResetter(nil), config, &tls.Config{},
 						handshake.NewTokenGenerator(handshake.TokenProtectorKey{}), false, time.Millisecond, nil, utils.DefaultLogger, protocol.Version1).Conn
 				} else {
 					conn = newClientConnection(t.Context(), transport, runner, id, id, &protocol.DefaultConnectionIDGenerator{},
 						newStatelessResetter(nil), config, &tls.Config{}, 0, false, false, nil, utils.DefaultLogger, protocol.Version1).Conn
 				}
+				// The handler uses ECN only after the handshake is confirmed; dropping the Handshake keys confirms it.
+				conn.sentPacketHandler.DropPackets(protocol.EncryptionHandshake, monotime.Now())
 				mode := conn.sentPacketHandler.ECNMode(true)
 				if bbr && (mode == protocol.ECT0 || mode == protocol.ECT1) {
 					t.Errorf("BBRv3 marks packets %v on an ECN-capable transport", mode)

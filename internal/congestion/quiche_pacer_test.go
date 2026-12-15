@@ -10,7 +10,7 @@ import (
 )
 
 func TestQuichePacerBursts(t *testing.T) {
-	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 	b.pacingRate = 12500000
 	now := monotime.Time(time.Second)
 	if got := b.pacer.Budget(now, b.effectivePacingRate()); got != 10*1200 {
@@ -46,7 +46,7 @@ func TestQuichePacerLumps(t *testing.T) {
 		{"cwnd limited", 13200, 600000, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+			b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 			b.cwnd, b.pacingRate, b.bwHi = tc.cwnd, tc.bw, [2]uint64{tc.bw, 0}
 			now := monotime.Time(time.Second)
 			for n := protocol.PacketNumber(1); n <= 11; n++ {
@@ -60,7 +60,7 @@ func TestQuichePacerLumps(t *testing.T) {
 }
 
 func TestQuichePacerCatchup(t *testing.T) {
-	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 	b.pacingRate = 12500000
 	p := b.pacer
 	rate := b.effectivePacingRate()
@@ -86,9 +86,9 @@ func TestQuichePacerCatchup(t *testing.T) {
 }
 
 func TestQuichePacerDebtCap(t *testing.T) {
-	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 	p := b.pacer
-	rate := Bandwidth(1200000) * BytesPerSecond
+	rate := bandwidth(1200000) * bytesPerSecond
 	now := monotime.Time(time.Second)
 	for p.Budget(now, rate) >= 1200 {
 		p.SentPacket(now, 1200, rate)
@@ -103,7 +103,7 @@ func TestQuichePacerDebtCap(t *testing.T) {
 
 func TestQuichePacerResets(t *testing.T) {
 	t.Run("loss cancels burst and recovery prevents idle burst", func(t *testing.T) {
-		b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+		b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 		b.pacingRate = 1200000
 		now := monotime.Time(time.Second)
 		b.OnPacketSent(now, 1200, 1, 1200, true)
@@ -117,7 +117,7 @@ func TestQuichePacerResets(t *testing.T) {
 		}
 	})
 	t.Run("cwnd limitation ends catchup", func(t *testing.T) {
-		b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+		b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 		b.pacingRate, b.bwHi = 1200000, [2]uint64{1200000, 0}
 		now := monotime.Time(time.Second)
 		for n := protocol.PacketNumber(1); b.HasPacingBudget(now); n++ {
@@ -157,7 +157,7 @@ func TestBBR3LumpSpansHalfMillisecond(t *testing.T) {
 		{"above cwnd keeps one packet", 25_000_000, 24 * mss, 25 * mss, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, mss, 32*mss, 50_000_000)
+			b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), mss, 32*mss, 50_000_000)
 			b.cwnd, b.pacingRate, b.bwHi = tc.cwnd, tc.rate, [2]uint64{tc.rate, 0}
 			b.pacer.burstTokens = 0
 			pn := protocol.PacketNumber(1)

@@ -114,11 +114,11 @@ func TestConnectionAppLimitedAfterWrite(t *testing.T) {
 		}
 		// Let the real Write finish, including its final buffered frame.
 		for {
-			frame, _, more := str.popStreamFrame(1200, protocol.Version1)
+			frame, _, state := str.popStreamFrame(1200, protocol.Version1)
 			if frame.Frame != nil {
 				frame.Frame.PutBack()
 			}
-			if !more {
+			if state == sendStateIdle {
 				break
 			}
 		}
@@ -148,7 +148,7 @@ func TestConnectionAppLimitedInterveningWrite(t *testing.T) {
 				tc := newServerTestConnection(t, ctrl, nil, false, connectionOptSentPacketHandler(handler))
 				tc.conn.handshakeConfirmed = true
 				tc.conn.connFlowController.UpdateSendWindow(1 << 20)
-				tc.conn.peerParams = &wire.TransportParameters{}
+				tc.conn.peerParams.Store(&wire.TransportParameters{})
 				m := tc.conn.streamsMap
 				m.HandleMaxStreamsFrame(&wire.MaxStreamsFrame{Type: protocol.StreamTypeUni, MaxStreamNum: 10})
 				m.HandleMaxStreamsFrame(&wire.MaxStreamsFrame{Type: protocol.StreamTypeBidi, MaxStreamNum: 10})
@@ -202,8 +202,8 @@ func TestConnectionAppLimitedInterveningWrite(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					frame, _, more := str.popStreamFrame(1200, protocol.Version1)
-					if frame.Frame == nil || more {
+					frame, _, state := str.popStreamFrame(1200, protocol.Version1)
+					if frame.Frame == nil || state != sendStateIdle {
 						t.Fatal("chunk did not drain in one frame")
 					}
 					frame.Frame.PutBack()

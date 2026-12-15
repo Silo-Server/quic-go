@@ -83,7 +83,7 @@ const packetsBeforeAck = 2
 
 // The appDataReceivedPacketTracker tracks packets received in the Application Data packet number space.
 // By default it queues an ACK after 2 ack-eliciting packets or max_ack_delay.
-// ACK decimation raises the threshold to 4 after the first 100 received packets.
+// ACK decimation raises the threshold to 10 after the first 100 received packets.
 type appDataReceivedPacketTracker struct {
 	receivedPacketTracker
 	ackDecimation bool
@@ -186,6 +186,27 @@ func (h *appDataReceivedPacketTracker) hasNewMissingPackets() bool {
 	return highestMissing > h.lastAck.LargestAcked()-reorderingThreshold
 }
 
+// maxPacketsAfterNewMissing is the number of packets acknowledged at once after
+// a new gap: the nacks needed for fast retransmit plus one for a lost ACK.
+// quiche 7980e3d5d89a: quic_received_packet_manager.cc kMaxPacketsAfterNewMissing.
+const maxPacketsAfterNewMissing = 4
+
+// hasGapBelowShortRange reports whether a packet is missing below the newest
+// received range and that range holds at most maxPacketsAfterNewMissing
+// packets. Unlike hasNewMissingPackets it stays true for each of those packets,
+// not only the first one after the gap. A gap just above the ignore limit
+// counts too, though no older range is left below it.
+// quiche 7980e3d5d89a: quic_received_packet_manager.cc HasNewMissingPackets
+// and HasMissingPackets.
+func (h *appDataReceivedPacketTracker) hasGapBelowShortRange() bool {
+	ranges := h.packetHistory.ranges
+	if len(ranges) == 0 || h.packetHistory.HighestMissingUpTo(h.largestObserved) == protocol.InvalidPacketNumber {
+		return false
+	}
+	newest := ranges[len(ranges)-1]
+	return newest.End-newest.Start+1 <= maxPacketsAfterNewMissing
+}
+
 func (h *appDataReceivedPacketTracker) shouldQueueACK(pn protocol.PacketNumber, ecn protocol.ECN, wasMissing bool) bool {
 	// Send an ACK if this packet was reported missing in an ACK sent before.
 	// Ack decimation with reordering relies on the timer to send an ACK, but if
@@ -200,7 +221,7 @@ func (h *appDataReceivedPacketTracker) shouldQueueACK(pn protocol.PacketNumber, 
 	// quiche 7980e3d5d89a: quic_received_packet_manager.cc:259-269,307-314.
 	threshold := packetsBeforeAck
 	if h.ackDecimation && h.receivedCount > 100 {
-		threshold = 4
+		threshold = 10
 	}
 	if h.ackElicitingPacketsReceivedSinceLastAck >= threshold {
 		if h.logger.Debug() {
@@ -210,7 +231,13 @@ func (h *appDataReceivedPacketTracker) shouldQueueACK(pn protocol.PacketNumber, 
 	}
 
 	// queue an ACK if there are new missing packets to report
-	if h.hasNewMissingPackets() {
+	var newMissing bool
+	if h.ackDecimation && h.receivedCount > 100 {
+		newMissing = h.hasGapBelowShortRange()
+	} else {
+		newMissing = h.hasNewMissingPackets()
+	}
+	if newMissing {
 		h.logger.Debugf("\tQueuing ACK because there's a new missing packet to report.")
 		return true
 	}

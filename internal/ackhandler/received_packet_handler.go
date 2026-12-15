@@ -26,7 +26,7 @@ func NewReceivedPacketHandler(logger utils.Logger) *ReceivedPacketHandler {
 	}
 }
 
-// EnableACKDecimation enables four-packet ACKs after the first 100 application
+// EnableACKDecimation enables ten-packet ACKs after the first 100 application
 // data packets. rtt supplies the live minimum RTT for the ACK delay bound;
 // a nil estimate retains MaxAckDelay. Call before receiving packets.
 func (h *ReceivedPacketHandler) EnableACKDecimation(rtt *utils.RTTStats) {

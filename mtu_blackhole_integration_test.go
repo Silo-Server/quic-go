@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/quic-go/quic-go/internal/udp"
 	"github.com/quic-go/quic-go/qlog"
 	"github.com/quic-go/quic-go/qlogwriter"
 )
@@ -186,12 +187,12 @@ func benchMTUPair(t *testing.T, path *benchMTUPath, trace *benchMTUTrace) (*Conn
 func TestPMTUBlackHoleFallback(t *testing.T) {
 	for _, mode := range []string{"silent-drop", "EMSGSIZE", "random-loss-and-burst", "EMSGSIZE-from-start", "silent-drop-disabled"} {
 		t.Run(mode, func(t *testing.T) {
-			udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
+			pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer udp.Close()
-			path := &benchMTUPath{PacketConn: udp, detect: mode != "silent-drop-disabled"}
+			defer pc.Close()
+			path := &benchMTUPath{PacketConn: pc, detect: mode != "silent-drop-disabled"}
 			var trace benchMTUTrace
 			before := trace.fallbacks.Load()
 			var server, client *Conn
@@ -300,19 +301,19 @@ func TestPMTUBlackHoleFallback(t *testing.T) {
 }
 
 func TestPMTUSocketErrorReachesQUIC(t *testing.T) {
-	udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer udp.Close()
-	path := &benchMTUPath{PacketConn: udp}
+	defer pc.Close()
+	path := &benchMTUPath{PacketConn: pc}
 	path.emsgsize.Store(true)
 	path.limit.Store(1252)
-	raw, err := wrapConn(path)
+	raw, err := udp.Wrap(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn := newSendConn(raw, udp.LocalAddr(), packetInfo{}, nil)
+	conn := newSendConn(raw, pc.LocalAddr(), udp.PacketInfo{}, nil)
 	if err := conn.Write(make([]byte, 1400), 0, 0); !errors.Is(err, syscall.EMSGSIZE) {
 		t.Fatalf("socket EMSGSIZE reaches sendConn.Write: %v", err)
 	}

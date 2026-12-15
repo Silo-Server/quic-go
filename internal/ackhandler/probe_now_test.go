@@ -20,6 +20,10 @@ func TestProbeNow(t *testing.T) {
 		rtt := utils.NewRTTStats()
 		rtt.UpdateRTT(350*time.Millisecond, 0)
 		h := NewSentPacketHandler(0, 1200, rtt, &utils.ConnectionStats{}, true, false, nil, protocol.PerspectiveServer, nil, utils.DefaultLogger).(*sentPacketHandler)
+		// The generator skips a random application-data packet number after 3 to 514
+		// packets. This test expects consecutive packet numbers, so push the skip
+		// out of reach instead of leaving it to chance.
+		h.pns.packetsUntilSkip = 1 << 30
 		h.DropPackets(protocol.EncryptionInitial, start)
 		h.DropPackets(protocol.EncryptionHandshake, start)
 		var lost []protocol.ByteCount

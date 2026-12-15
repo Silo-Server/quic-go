@@ -10,7 +10,7 @@ import (
 type CongestionControl uint8
 
 const (
-	// CongestionControlDefault preserves upstream's Reno-mode cubicSender.
+	// CongestionControlDefault preserves upstream's Reno-mode renoSender.
 	CongestionControlDefault CongestionControl = iota
 	// CongestionControlBBRv3 selects the BBRv3 port.
 	CongestionControlBBRv3
@@ -27,6 +27,6 @@ func (c *Config) congestionConfig() congestion.SenderConfig {
 // live and migrated paths. A nil config selects the upstream sender. Validate
 // unsupported Config values through the connection entry point before use.
 func CongestionControlName(config *Config) string {
-	sender := congestion.NewSender(congestion.DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, protocol.MinInitialPacketSize, nil, config.congestionConfig())
+	sender := congestion.NewSender(congestion.DefaultClock{}, utils.NewRTTStats(), protocol.MinInitialPacketSize, nil, config.congestionConfig(), nil)
 	return congestion.SenderName(sender)
 }

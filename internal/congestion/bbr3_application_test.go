@@ -11,7 +11,7 @@ import (
 
 func TestBBR3PacerChargesOnlyAdmittedPackets(t *testing.T) {
 	p := newBBR3TestPath(utils.NewRTTStats())
-	b := p.sender.(*bbr3Sender)
+	b := p.sender
 	b.pacingRate = 100
 	b.inflight = 1200
 	b.pacer.burstTokens = 0
@@ -34,7 +34,7 @@ func TestBBR3PacerChargesOnlyAdmittedPackets(t *testing.T) {
 
 func TestBBR3PacerChargesAdmittedPackets(t *testing.T) {
 	p := newBBR3TestPath(utils.NewRTTStats())
-	b := p.sender.(*bbr3Sender)
+	b := p.sender
 	b.inflight = 1200
 	b.pacer.burstTokens = 0
 	b.pacer.lumpyTokens = 0
@@ -53,7 +53,7 @@ func TestBBR3AppLimitedSignal(t *testing.T) {
 	for _, inflight := range []uint64{0, 2400} {
 		t.Run(fmt.Sprint(inflight), func(t *testing.T) {
 			p := newBBR3TestPath(utils.NewRTTStats())
-			b := p.sender.(*bbr3Sender)
+			b := p.sender
 			b.delivered, b.inflight = 4800, inflight
 			b.OnAppLimited(protocol.ByteCount(inflight))
 			if got, want := b.appLimited, max(4800+inflight, 1); got != want {
@@ -62,7 +62,7 @@ func TestBBR3AppLimitedSignal(t *testing.T) {
 		})
 	}
 	p := newBBR3TestPath(utils.NewRTTStats())
-	b := p.sender.(*bbr3Sender)
+	b := p.sender
 	b.OnAppLimited(0)
 	if b.appLimited != 1 {
 		t.Fatalf("empty mark=%d, want 1", b.appLimited)
@@ -71,7 +71,7 @@ func TestBBR3AppLimitedSignal(t *testing.T) {
 
 func TestBBR3AppLimitedSamples(t *testing.T) {
 	p := newBBR3TestPath(utils.NewRTTStats())
-	b := p.sender.(*bbr3Sender)
+	b := p.sender
 	p.rttStats.UpdateRTT(bbr3TestRTT, 0)
 	b.delivered = 4800
 	b.inflight = 2400

@@ -18,7 +18,7 @@ type bbr3TestPacket struct {
 
 // bbr3TestPath delivers every packet after one RTT and keeps the sender busy.
 type bbr3TestPath struct {
-	sender   SendAlgorithmWithDebugInfos
+	sender   *bbr3Sender
 	clock    *mockClock
 	rttStats *utils.RTTStats
 	pending  []bbr3TestPacket
@@ -30,7 +30,7 @@ func newBBR3TestPath(rttStats *utils.RTTStats) *bbr3TestPath {
 	clock := new(mockClock)
 	clock.Advance(time.Second)
 	return &bbr3TestPath{
-		sender:   NewSender(clock, rttStats, &utils.ConnectionStats{}, 1200, nil, SenderConfig{BBRv3: true}),
+		sender:   NewSender(clock, rttStats, 1200, nil, SenderConfig{BBRv3: true}, nil).(*bbr3Adapter).b,
 		clock:    clock,
 		rttStats: rttStats,
 	}
@@ -70,7 +70,7 @@ func (p *bbr3TestPath) advance(t *testing.T, duration time.Duration) {
 
 func TestBBR3MinRTTIgnoresInitialRTTSeed(t *testing.T) {
 	p := newBBR3TestPath(utils.NewRTTStats())
-	b := p.sender.(*bbr3Sender)
+	b := p.sender
 	if got := b.minRTTNow(); got != b3NoRTT {
 		t.Errorf("unmeasured min RTT=%d us, want b3NoRTT (%d)", got, b3NoRTT)
 	}
@@ -109,7 +109,7 @@ func TestBBR3RateSampleRequiresRTTMeasurement(t *testing.T) {
 				rttStats.UpdateRTT(bbr3TestRTT, 0)
 			}
 			p := newBBR3TestPath(rttStats)
-			b := p.sender.(*bbr3Sender)
+			b := p.sender
 			p.sender.OnPacketSent(p.clock.Now(), 1200, 1, 1200, true)
 			p.clock.Advance(tc.interval)
 			p.sender.OnPacketAcked(1, 1200, 1200, p.clock.Now())
@@ -145,7 +145,7 @@ func TestBBR3StartupGrowsAtLongRTT(t *testing.T) {
 		t.Errorf("cwnd after ten lossless rounds=%d, want > %d", window, 128*initialWindow)
 	}
 	if !p.sender.InSlowStart() {
-		t.Errorf("Startup ends after ten lossless rounds: cwnd=%d, fullBwReached=%t", window, p.sender.(*bbr3Sender).fullBwReached)
+		t.Errorf("Startup ends after ten lossless rounds: cwnd=%d, fullBwReached=%t", window, p.sender.fullBwReached)
 	}
 }
 

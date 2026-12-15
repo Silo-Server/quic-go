@@ -114,13 +114,16 @@ type Config struct {
 	// PMTUBlackHoleDetection enables fallback to 1200 bytes on a post-handshake
 	// data-packet EMSGSIZE or two consecutive PTOs, followed by MTU discovery.
 	PMTUBlackHoleDetection bool
-	// ScaledStreamGapLimit enables a current receive-window / 1024 + 1 gap bound
-	// and tail-first searches for stream data. CRYPTO keeps its upstream bound.
+	// ScaledStreamGapLimit allows one gap per KiB of a stream's current receive
+	// window plus one, and never fewer than the default of 4096. CRYPTO keeps its
+	// upstream bound.
 	ScaledStreamGapLimit bool
 	// ACKDecimation changes ACKs sent by this endpoint for application data:
-	// after 100 received packets, ACK every 4 ack-eliciting packets with a delay
-	// bounded by min(25 ms, min RTT / 4). It applies to clients and servers and
-	// is off by default. It does not change the peer's ACK policy.
+	// after 100 received packets, ACK every 10 ack-eliciting packets with a delay
+	// bounded by min(25 ms, min RTT / 4), and ACK an ack-eliciting packet at
+	// once while a gap sits below a newest received range of at most four
+	// packets. It applies to clients and servers and is off by default. It does
+	// not change the peer's ACK policy.
 	ACKDecimation bool
 
 	// GetConfigForClient is called for incoming connections.
@@ -182,6 +185,11 @@ type Config struct {
 	// If set to a negative value, it doesn't allow any unidirectional streams.
 	// Values larger than 2^60 will be clipped to that value.
 	MaxIncomingUniStreams int64
+	// RequireStreamCreditRelease requires the application to release the credit of streams opened by the peer.
+	// By default, the peer is allowed to open a new stream as soon as one of its streams completes.
+	// If set, a completed stream keeps counting towards MaxIncomingStreams and MaxIncomingUniStreams
+	// until the application calls ReleaseStreamCredit on it.
+	RequireStreamCreditRelease bool
 	// KeepAlivePeriod defines whether this peer will periodically send a packet to keep the connection alive.
 	// If set to 0, then no keep alive is sent. Otherwise, the keep alive is sent on that period (or at most
 	// every half of MaxIdleTimeout, whichever is smaller).
@@ -239,6 +247,8 @@ type ConnectionState struct {
 		// Local is true if support was enabled via Config.EnableStreamResetPartialDelivery.
 		Remote, Local bool
 	}
+	// RequireStreamCreditRelease is true if Config.RequireStreamCreditRelease was set.
+	RequireStreamCreditRelease bool
 	// Used0RTT says if 0-RTT resumption was used.
 	Used0RTT bool
 	// Version is the QUIC version of the QUIC connection.

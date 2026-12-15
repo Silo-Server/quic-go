@@ -9,7 +9,7 @@ import (
 )
 
 func TestBBRDefaultsC2(t *testing.T) {
-	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), &utils.ConnectionStats{}, 1200, 38400, 12000000)
+	b := NewBBR3Sender(DefaultClock{}, utils.NewRTTStats(), 1200, 38400, 12000000)
 	if b.tuning.probeRTTWinUS != 10000000 {
 		t.Errorf("ProbeRTT interval=%d, want 10000000", b.tuning.probeRTTWinUS)
 	}

@@ -37,8 +37,8 @@ func TestProbeNowAfterBackoff(t *testing.T) {
 					droppedAtPTO2 = path.dropped.Load()
 					sentAtPTO2 = 0
 				}
-			case qlog.LossTimerUpdated:
-				if event.Type == qlog.LossTimerUpdateTypeSet && event.TimerType == qlog.TimerTypePTO {
+			case qlog.TimerUpdated:
+				if event.Type == qlog.TimerEventTypeSet && event.TimerType == qlog.TimerTypePTO {
 					deadline = event.Time
 				}
 			case qlog.PacketSent:
