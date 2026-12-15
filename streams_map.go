@@ -128,8 +128,8 @@ func (m *streamsMap) isAppLimited() bool {
 
 	// Release map locks before inspecting stream state, as stream callbacks can
 	// enter the maps. Receive-only streams have no application send buffer.
-	var streams []*SendStream
 	outgoingBidi.mutex.RLock()
+	streams := make([]*SendStream, 0, len(outgoingBidi.streams))
 	for _, str := range outgoingBidi.streams {
 		streams = append(streams, str.sendStr)
 	}
