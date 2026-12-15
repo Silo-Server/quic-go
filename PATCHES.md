@@ -14,6 +14,8 @@ non-UDP value addresses (Q10).
 
 ## Tags and History
 
+This fork incorporates the patch series from [darthShadow/quic-go v0.66.0-shunpike.2](https://github.com/darthShadow/quic-go/tree/v0.66.0-shunpike.2). The tag history and commit layout below describe that source series.
+
 The fork tag format is `<upstream-version>-shunpike.<n>`.
 
 - `v0.64.1-shunpike.1`, the first release, points at the earlier, finer
@@ -25,7 +27,7 @@ The fork tag format is `<upstream-version>-shunpike.<n>`.
   The congestion, PMTU, ACK, and gap patches were ported to upstream's new
   sender interface, `internal/udp` package, received-packet queue, and
   two-level frame sorter gap list; Q1 and Q4 below describe the result.
-- `main` regroups the patches into the five commits of Commit Layout and adds
+- `v0.66.0-shunpike.2` regroups the patches into the five commits of Commit Layout and adds
   Q9, Q10 and Q11. Its Go code differs from `v0.66.0-shunpike.1` by those
   three patches and the ACK cadence change in Q6.
 
@@ -59,7 +61,7 @@ Individual research controls override the selected research profile.
 
 ## Commit Layout
 
-`main` holds one commit per unit on upstream `v0.66.0`, in this order:
+`v0.66.0-shunpike.2` holds one commit per unit on upstream `v0.66.0`, in this order:
 
 1. ci: `.github/workflows/fork-ci.yml` only.
 2. congestion: Q1, Q2, Q5, Q6, Q7, Q9 and Q11 (BBRv3, the quiche pacer, the
